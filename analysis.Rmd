@@ -1,0 +1,935 @@
+---
+title: "Здоровье населения Тверской области"
+author: "Павел Денисов"
+date: "`r Sys.Date()`"
+lang: ru
+output:
+  html_document:
+    theme: cosmo
+    highlight: tango
+    toc: true
+    toc_float: true
+    df_print: paged
+---
+
+Загрузим необходимые пакеты
+
+```{r, warning=FALSE}
+knitr::opts_chunk$set(warning = FALSE, error = FALSE)
+
+library(haven)
+library(tidyverse)
+library(ggplot2)
+library(gtsummary)
+```
+Загрузим нужные нам датасеты
+
+```{r}
+sav_2019 <- read_sav("data/2019.sav")
+
+sav_2022 <- read_sav("data/2022.sav")
+```
+
+Посмотрим на пропуски - видим, что в обоих массивах нет ни одной полностью заполненной анкеты, значит будет работать с пропуске на уровне каждого задания
+
+```{r}
+sum(complete.cases(sav_2019))
+sum(complete.cases(sav_2022))
+```
+
+Отфильтруем для каждую из баз по возрасту и региону
+
+```{r}
+
+sav_2019 <- filter(
+  sav_2019, 
+  (as.character(H00_02)) == "28",
+  as.numeric(H01_02) >= 15
+)
+nrow(sav_2019)
+
+sav_2022 <- filter(
+  sav_2022, 
+  as.character(territ) == "28",
+  as.numeric(H01_02) >= 15
+)
+nrow(sav_2022)
+
+```
+Для Тверской области (код ОКАТО 28) имеем 1100 наблюдений в 2019 году и 920 наблюдений в 2022 году
+
+Для заданий 1-4 сразу перекодируем возраст в порядковую переменную. Возраст - H01_02 в обоих переменных
+
+
+```{r}
+
+sav_2019 <- sav_2019 %>% 
+  mutate(age_group = case_when(
+    between(H01_02, 15, 29) ~ '15-29',
+    between(H01_02, 30, 44) ~ '30-44',
+    between(H01_02, 45, 59) ~ '45-59',
+    between(H01_02, 60, 74) ~ '60-74',
+    H01_02 > 74 ~ '75+',
+    TRUE ~ NA_character_
+  ),
+  age_group = factor(age_group, levels = c('15-29', '30-44', '45-59', '60-74', '75+')))
+
+sav_2022 <- sav_2022 %>% 
+  mutate(age_group = case_when(
+    between(H01_02, 15, 29) ~ '15-29',
+    between(H01_02, 30, 44) ~ '30-44',
+    between(H01_02, 45, 59) ~ '45-59',
+    between(H01_02, 60, 74) ~ '60-74',
+    H01_02 > 74 ~ '75+',
+    TRUE ~ NA_character_
+  ),
+  age_group = factor(age_group, levels = c('15-29', '30-44', '45-59', '60-74', '75+')))
+
+```
+
+
+## Задание 1
+
+### Распределение самооценки здоровья по полу и возрастным группам
+
+Теперь посмотрим на распределения переменных по полу и возрастным группам.
+
+Для начала перекодируем переменные. В массиве 2019 это вопросы I02_09 (самооценка нынешнего здоровья) в массиве 2022 имеет код. Они пятибалльные, 6 - З/О. . Срединную категорию перекодируем как "плохую"
+
+```{r}
+
+sav_2019 <- sav_2019 %>% 
+  mutate(
+    health_now = labelled(
+      case_when(
+        I02_09 %in% c(1,2) ~ 1,
+        I02_09 %in% c(3,4,5) ~ 0,
+        TRUE ~ NA_real_
+      ),
+      labels = c("Хорошее" = 1, "Плохое" = 0),
+      label = "Самооценка здоровья сейчас"
+    )
+  )
+
+sav_2022 <- sav_2022 %>% 
+  mutate(
+    health_now = labelled(
+      case_when(
+        I02_01 %in% c(1,2) ~ 1,
+        I02_01 %in% c(3,4,5) ~ 0,
+        TRUE ~ NA_real_
+      ),
+      labels = c("Хорошее" = 1, "Плохое" = 0),
+      label = "Самооценка здоровья сейчас"
+    )
+  )
+
+```
+
+Пол - H01_01 в обоих массивах
+
+```{r}
+
+sex_2019 <- table(as_factor(sav_2019$health_now), as_factor(sav_2019$H01_01))
+attr(sav_2019$health_now, "label")
+round(prop.table(sex_2019, 2) * 100, 1)
+
+```
+
+
+```{r}
+
+sex_2022 <- table(as_factor(sav_2022$health_now), as_factor(sav_2022$H01_01))
+attr(sav_2022$health_now, "label")
+round(prop.table(sex_2022, 2) * 100, 1)
+
+```
+Возраст - I01_02_03
+
+```{r}
+
+age_2019 <- table(as_factor(sav_2019$health_now), as_factor(sav_2019$age_group))
+attr(sav_2019$health_now, "label")
+round(prop.table(age_2019, 2) * 100, 1)
+
+```
+
+```{r}
+
+age_2022 <- table(as_factor(sav_2022$health_now), as_factor(sav_2022$age_group))
+attr(sav_2022$health_now, "label")
+round(prop.table(age_2022, 2) * 100, 1)
+
+```
+### Распределение самооценки здоровья по полу и возрастным группам
+
+Под стойкими ограничениями деятельности будем понимать невозможность осуществления привычной деятельности. Переменные - I03_26_03 в 2019 и I03_06_03 в 2022. Варианты ответов 2 и 3 (осуществление с трудом и невозможность) будут индикаторами.
+
+```{r}
+
+sav_2019 <- sav_2019 %>% 
+  mutate(disabled =
+    labelled(
+      case_when(
+        I03_26_03 == 1 ~ 0,
+        I03_26_03 %in% c(2,3) ~ 1, 
+        TRUE ~ NA_real_
+      ), 
+      labels = c("Ограничен" = 1, "Не ограничен" = 0),
+      label = "Повседневная деятельность"))
+
+sav_2022 <- sav_2022 %>% 
+  mutate(disabled =
+    labelled(
+      case_when(
+        as.character(I03_06_03) == "1" ~ 0,
+        as.character(I03_06_03) %in% c("2", "3") ~ 1, 
+        TRUE ~ NA_real_
+      ), 
+      labels = c("Ограничен" = 1, "Не ограничен" = 0),
+      label = "Повседневная деятельность"))
+
+```
+
+
+```{r}
+
+dis_2019 <- table(as_factor(sav_2019$disabled), as_factor(sav_2019$H01_01))
+attr(sav_2019$disabled, "label")
+round(prop.table(dis_2019, 2) * 100, 1)
+
+dis_2022 <- table(as_factor(sav_2022$disabled), as_factor(sav_2022$H01_01))
+attr(sav_2022$disabled, "label")
+round(prop.table(dis_2022, 2) * 100, 1)
+
+```
+
+```{r}
+
+dis_2019 <- table(as_factor(sav_2019$disabled), as_factor(sav_2019$age_group))
+attr(sav_2019$disabled, "label")
+round(prop.table(dis_2019, 2) * 100, 1)
+
+dis_2022 <- table(as_factor(sav_2022$disabled), as_factor(sav_2022$age_group))
+attr(sav_2022$disabled, "label")
+round(prop.table(dis_2022, 2) * 100, 1)
+
+```
+Теперь посчитаем среднее по болезням на одного респондента - по полу и по возрасту. Берем все значения 1 как имеющиеся заболевания. Сумма болезней в группе / сумму людей в группе. Для 2019 это блок вопросов I02_13_01 - I02_13_20, для 2022 - I02_05_01 - I02_05_20.
+
+
+```{r}
+sav_2019 <- sav_2019 %>%
+  mutate(
+    diseases_n = if_else(
+      if_any(I02_13_01:I02_13_20, ~ trimws(as.character(.x)) %in% c("1", "2")),
+      rowSums(across(I02_13_01:I02_13_20, ~ trimws(as.character(.x)) == "1"), na.rm = TRUE),
+      NA_real_
+    )
+  )
+
+mean(sav_2019$diseases_n, na.rm = TRUE)
+
+sex_dis_2019 <- sav_2019 %>% 
+  filter(!is.na(diseases_n)) %>%
+  group_by(sex = as_factor(H01_01)) %>% 
+  summarize(
+    people_n = n(),
+    total_diseases = sum(diseases_n),
+    average_diseases = mean(diseases_n)
+  )
+sex_dis_2019
+
+sav_2022 <- sav_2022 %>%
+  mutate(
+    diseases_n = if_else(
+      if_any(I02_05_01:I02_05_20, ~ trimws(as.character(.x)) %in% c("1", "2")),
+      rowSums(across(I02_05_01:I02_05_20, ~ trimws(as.character(.x)) == "1"), na.rm = TRUE),
+      NA_real_
+    )
+  )
+mean(sav_2022$diseases_n, na.rm = TRUE)
+
+sex_dis_2022 <- sav_2022 %>% 
+  filter(!is.na(diseases_n)) %>%
+  group_by(sex = as_factor(H01_01)) %>% 
+  summarize(
+    people_n = n(),
+    total_diseases = sum(diseases_n),
+    average_diseases = mean(diseases_n)
+  )
+sex_dis_2022
+```
+
+
+```{r}
+
+age_dis_2019 <- sav_2019 %>% 
+  filter(!is.na(diseases_n)) %>%
+  group_by(age_group = as_factor(age_group)) %>% 
+  summarize(
+    people_n = n(),
+    total_diseases = sum(diseases_n),
+    average_diseases = mean(diseases_n)
+  )
+age_dis_2019
+
+age_dis_2022 <- sav_2022 %>% 
+  filter(!is.na(diseases_n)) %>%
+  group_by(age_group = as_factor(age_group)) %>% 
+  summarize(
+    people_n = n(),
+    total_diseases = sum(diseases_n),
+    average_diseases = mean(diseases_n)
+  )
+age_dis_2022
+```
+
+## Задание 2 А.
+
+Построим логистическую регрессию. 
+Зависмая переменная - health_now в обоих базах. 
+Некоторые независимые переменные надо преобразовать (очистить от пропусков + назвать по другому)
+
+```{r}
+sav_2019 <- sav_2019 %>%
+  mutate(
+    educ = labelled(
+      case_when(
+        as.character(I01_03) %in% c("1", "2", "3", "8") ~ 0,
+        as.character(I01_03) == "4" ~ 1,
+        as.character(I01_03) == "5" ~ 2,
+        as.character(I01_03) %in% c("6", "7") ~ 3,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Общее образование и ниже" = 0,
+        "Среднее профессиональное образование" = 1,
+        "Неполное высшее" = 2,
+        "Высшее образование и выше" = 3
+      ),
+      label = "Уровень образования"
+    ),
+
+    occup = labelled(
+      case_when(
+        as.character(I01_06) %in% c("1", "2", "3", "4") ~ 0,
+        as.character(I01_06) %in% c("5", "6", "7") ~ 1,
+        as.character(I01_06) == "8" ~ 2,
+        as.character(I01_06) == "9" ~ 3,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Есть заработок" = 0,
+        "Без оплачиваемой работы" = 1,
+        "Учащиеся" = 2,
+        "Неработающие пенсионеры" = 3
+      ),
+      label = "Род деятельности"
+    ),
+
+    marriage = labelled(
+      case_when(
+        as.character(I01_05) == "1" ~ 0,
+        as.character(I01_05) == "2" ~ 1,
+        as.character(I01_05) == "3" ~ 2,
+        as.character(I01_05) %in% c("4", "5") ~ 3,
+        as.character(I01_05) == "6" ~ 4,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Зарегистрированный брак" = 0,
+        "Незарегистрированный брак" = 1,
+        "Вдовец или вдова" = 2,
+        "Разведены или разошлись" = 3,
+        "Никогда не состояли в браке" = 4
+      ),
+      label = "Семейное положение"
+    )
+  )
+
+# 2022 год
+sav_2022 <- sav_2022 %>%
+  mutate(
+    educ = labelled(
+      case_when(
+        as.character(I01_03) %in% c("1", "2", "3", "8") ~ 0,
+        as.character(I01_03) == "4" ~ 1,
+        as.character(I01_03) == "5" ~ 2,
+        as.character(I01_03) %in% c("6", "7") ~ 3,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Общее образование и ниже" = 0,
+        "Среднее профессиональное образование" = 1,
+        "Неполное высшее" = 2,
+        "Высшее образование и выше" = 3
+      ),
+      label = "Уровень образования"
+    ),
+
+    occup = labelled(
+      case_when(
+        trimws(as.character(I01_06)) %in% c("1", "2", "3", "4") ~ 0,
+        trimws(as.character(I01_06)) %in% c("5", "6", "7") ~ 1,
+        trimws(as.character(I01_06)) == "8" ~ 2,
+        trimws(as.character(I01_06)) == "9" ~ 3,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Есть заработок" = 0,
+        "Без оплачиваемой работы" = 1,
+        "Учащиеся" = 2,
+        "Неработающие пенсионеры" = 3
+      ),
+      label = "Род деятельности"
+    ),
+
+    marriage = labelled(
+      case_when(
+        as.character(I01_05) == "1" ~ 0,
+        as.character(I01_05) == "2" ~ 1,
+        as.character(I01_05) == "3" ~ 2,
+        as.character(I01_05) %in% c("4", "5") ~ 3,
+        as.character(I01_05) == "6" ~ 4,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Зарегистрированный брак" = 0,
+        "Незарегистрированный брак" = 1,
+        "Вдовец или вдова" = 2,
+        "Разведены или разошлись" = 3,
+        "Никогда не состояли в браке" = 4
+      ),
+      label = "Семейное положение"
+    )
+  )
+```
+
+Переменные преобразованы - приступаем к регрессии. Поскольку переменная бинарная, то используем бинарную логистическую регрессию с функцией связи логит
+
+```{r}
+
+model_2019 <- glm(
+  health_now ~ as_factor(educ) + as_factor(occup) + as_factor(marriage) +
+    as_factor(I01_01) + as_factor(age_group),
+  data = sav_2019,
+  family = binomial()
+)
+
+summary(model_2019)
+round(exp(coef(model_2019)),3)
+1 - model_2019$deviance / model_2019$null.deviance
+```
+
+```{r}
+model_2022 <- glm(
+  health_now ~ as_factor(educ) + as_factor(occup) + as_factor(marriage) +
+    as_factor(I01_01) + as_factor(age_group),
+  data = sav_2022,
+  family = binomial()
+)
+
+summary(model_2022)
+round(exp(coef(model_2022)),3)
+1 - model_2022$deviance / model_2022$null.deviance
+```
+Поскольку мы видим линейную зависимость ухудшения самооценки здоровья с возрастом, а также отсутствие наблюдений в группе 75+ в 2022, оценивающих свое здоровье как "хорошее", то для повышения качества модели в дополнительной спецификации возьмем переменную возраста как линейную. В тексте проинтерпретируем оба вида
+
+
+```{r}
+
+model_2019_upd <- glm(
+  health_now ~ as_factor(educ) + as_factor(occup) + as_factor(marriage) +
+    as_factor(I01_01) + H01_02,
+  data = sav_2019,
+  family = binomial()
+)
+
+summary(model_2019_upd)
+round(exp(coef(model_2019_upd)),3)
+1 - model_2019_upd$deviance / model_2019_upd$null.deviance
+
+```
+
+```{r}
+
+model_2022_upd <- glm(
+  health_now ~ as_factor(educ) + as_factor(occup) + as_factor(marriage) +
+    as_factor(I01_01) + H01_02,
+  data = sav_2022,
+  family = binomial()
+)
+
+summary(model_2022_upd)
+round(exp(coef(model_2022_upd)),3)
+1 - model_2022_upd$deviance / model_2022_upd$null.deviance
+
+```
+Получилось чудеснее.
+
+## Задание 3
+
+Берем из базы нужные вопросы
+
+```{r}
+risk_2019 <- sav_2019 %>%
+  transmute(
+    year = 2019,
+    health_now = as.numeric(health_now),
+    diseases_n,
+    sex = as.character(H01_01),
+    age = as.numeric(as.character(H01_02)),
+    age_group,
+    educ = as_factor(educ),
+
+    smoke_now = as.character(I08_66),
+    smoke_past = as.character(I08_74),
+
+    alcohol_ever = as.character(I08_83),
+    alcohol_year = as.character(I08_84),
+    alcohol_freq = as.character(I08_86),
+
+    height_measured = as.character(I10_116),
+    weight_measured = as.character(I10_118),
+    height_cm = as.numeric(as.character(I10_116_00)),
+    weight_kg = as.numeric(as.character(I10_118_00)),
+    pregnant = as.character(I10_117),
+
+    active_work_high = as.character(I07_48),
+    active_work_moderate = as.character(I07_51),
+    active_travel = as.character(I07_54),
+    active_sport_high = as.character(I07_57),
+    active_sport_moderate = as.character(I07_60),
+
+    hypertension = as.character(I02_13_01),
+
+    hiv_heard = as.character(I09_108),
+    hiv_mosquito = as.character(I09_109),
+    hiv_condom = as.character(I09_110),
+    hiv_food = as.character(I09_111),
+    hiv_pregnancy = as.character(I09_112_01),
+    hiv_birth = as.character(I09_112_02),
+    hiv_feeding = as.character(I09_112_03),
+    hiv_appearance = as.character(I09_113)
+  )
+
+risk_2022 <- sav_2022 %>%
+  transmute(
+    year = 2022,
+    health_now = as.numeric(health_now),
+    diseases_n,
+    sex = as.character(H01_01),
+    age = as.numeric(as.character(H01_02)),
+    age_group,
+    educ = as_factor(educ),
+
+    smoke_now = as.character(I08_01),
+
+    alcohol_ever = as.character(I08_20),
+    alcohol_year = as.character(I08_21),
+    alcohol_freq = as.character(I08_23),
+
+    height_measured = as.character(I10_02),
+    weight_measured = as.character(I10_04),
+    height_cm = as.numeric(as.character(I10_02_00)),
+    weight_kg = as.numeric(as.character(I10_04_00)),
+    pregnant = as.character(I10_03),
+
+    active_work_high = as.character(I07_01),
+    active_work_moderate = as.character(I07_04),
+    active_travel = as.character(I07_07),
+    active_sport_high = as.character(I07_10),
+    active_sport_moderate = as.character(I07_13),
+
+    bp_measured = as.character(I10_06),
+    upper_2 = as.numeric(as.character(I10_06_02_01)),
+    lower_2 = as.numeric(as.character(I10_06_02_02)),
+    upper_3 = as.numeric(as.character(I10_06_03_01)),
+    lower_3 = as.numeric(as.character(I10_06_03_02)),
+
+    hiv_heard = as.character(I09_01),
+    hiv_mosquito = as.character(I09_02),
+    hiv_condom = as.character(I09_03),
+    hiv_food = as.character(I09_04),
+    hiv_pregnancy = as.character(I09_05_01),
+    hiv_birth = as.character(I09_05_02),
+    hiv_feeding = as.character(I09_05_03),
+    hiv_appearance = as.character(I09_06)
+  )
+
+risks <- bind_rows(risk_2019, risk_2022)
+```
+
+### Курение
+
+```{r}
+risks <- risks %>%
+  mutate(
+    smoke = labelled(
+      case_when(
+        smoke_now %in% c("1", "2") ~ 1,
+        year == 2019 & smoke_now == "3" & smoke_past == "1" ~ 2,
+        year == 2019 & smoke_now == "3" & smoke_past == "2" ~ 3,
+        year == 2022 & smoke_now == "4" ~ 2,
+        year == 2022 & smoke_now == "3" ~ 4,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Курит сейчас" = 1,
+        "Курил раньше" = 2,
+        "Не курит, раньше не курил ежедневно (2019)" = 3,
+        "Никогда не курил (2022)" = 4
+      ),
+      label = "Курение"
+    )
+  )
+```
+
+### Алкоголь - берем употребление алкоголя не реже двух дней в неделю за последний год.
+
+```{r}
+risks <- risks %>%
+  mutate(
+    alcohol = labelled(
+      case_when(
+        alcohol_ever == "2" | alcohol_year == "2" ~ 0,
+        alcohol_year == "1" & alcohol_freq %in% c("1", "2") ~ 1,
+        alcohol_year == "1" & alcohol_freq %in% c("3", "4") ~ 0,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Реже или не употребляет" = 0,
+        "Два дня в неделю или чаще" = 1
+      ),
+      label = "Употребление алкоголя"
+    )
+  )
+```
+
+### ИМТ. Рассчитываем ИМТ и обозначаем пороги в соответствии с Cole 2000
+
+```{r}
+
+bmi_limits <- tribble(
+  ~age, ~sex, ~over_limit, ~obese_limit,
+  15, "1", 23.60, 28.60,
+  16, "1", 24.19, 29.14,
+  17, "1", 24.73, 29.70,
+  15, "2", 24.17, 29.29,
+  16, "2", 24.54, 29.56,
+  17, "2", 24.85, 29.84
+)
+
+risks <- risks %>%
+  left_join(bmi_limits, by = c("age", "sex")) %>%
+  mutate(
+    bmi = case_when(
+      height_measured == "1" & weight_measured == "1" &
+        !(pregnant %in% "1") & height_cm > 0 & weight_kg > 0 ~
+        weight_kg / (height_cm / 100)^2,
+      TRUE ~ NA_real_
+    ),
+    over_limit = if_else(age >= 18, 25, over_limit),
+    obese_limit = if_else(age >= 18, 30, obese_limit),
+
+    overweight = labelled(
+      as.numeric(bmi >= over_limit),
+      labels = c("Нет" = 0, "Да" = 1),
+      label = "Избыточная масса тела, включая ожирение"
+    ),
+    obesity = labelled(
+      as.numeric(bmi >= obese_limit),
+      labels = c("Нет" = 0, "Да" = 1),
+      label = "Ожирение"
+    )
+  )
+```
+
+### Физическая неактивность. Здесь хотя бы одно "да" означает, что физическая активность есть. К неактивным относим тех, кто ответил "нет" на все пять вопросов
+
+```{r}
+activity <- risks %>%
+  select(
+    active_work_high, active_work_moderate, active_travel,
+    active_sport_high, active_sport_moderate
+  )
+
+risks <- risks %>%
+  mutate(
+    inactive = labelled(
+      case_when(
+        rowSums(activity == "1", na.rm = TRUE) > 0 ~ 0,
+        rowSums(activity == "2", na.rm = TRUE) == 5 ~ 1,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Есть физическая активность" = 0,
+        "Физически неактивен" = 1
+      ),
+      label = "Физическая неактивность"
+    )
+  )
+```
+
+### АД. В 2019 году берем ответ о гипертонии. В 2022 году отдельно усредняем верхнее и нижнее давление по замерам 2 и 3.
+
+```{r}
+
+risks <- risks %>%
+  mutate(
+    upper_mean = (upper_2 + upper_3) / 2,
+    lower_mean = (lower_2 + lower_3) / 2,
+
+    bp_valid = bp_measured == "1" &
+      lower_2 > 0 & upper_2 > lower_2 &
+      lower_3 > 0 & upper_3 > lower_3,
+
+    pressure = labelled(
+      case_when(
+        year == 2019 & hypertension == "1" ~ 1,
+        year == 2019 & hypertension == "2" ~ 0,
+        year == 2022 & bp_valid & (upper_mean >= 140 | lower_mean >= 90) ~ 1,
+        year == 2022 & bp_valid & upper_mean < 140 & lower_mean < 90 ~ 0,
+        TRUE ~ NA_real_
+      ),
+      labels = c("Нет" = 0, "Да" = 1),
+      label = "Высокое давление"
+    )
+  )
+
+```
+
+### Сексуальное просвещение
+
+```{r}
+hiv_no <- risks %>%
+  select(hiv_mosquito, hiv_food)
+
+hiv_yes <- risks %>%
+  select(hiv_condom, hiv_pregnancy, hiv_birth, hiv_feeding, hiv_appearance)
+
+risks <- risks %>%
+  mutate(
+    hiv_wrong = rowSums(hiv_no == "1", na.rm = TRUE) +
+      rowSums(hiv_yes == "2", na.rm = TRUE),
+
+    hiv_right = rowSums(hiv_no == "2", na.rm = TRUE) +
+      rowSums(hiv_yes == "1", na.rm = TRUE),
+
+    hiv_unsure = rowSums(hiv_no == "3", na.rm = TRUE) +
+      rowSums(hiv_yes == "3", na.rm = TRUE),
+
+    hiv = labelled(
+      case_when(
+        hiv_heard %in% c("2", "3") ~ 2,
+        hiv_heard == "1" & hiv_wrong > 0 ~ 1,
+        hiv_heard == "1" & hiv_right == 7 ~ 0,
+        hiv_heard == "1" & hiv_right + hiv_unsure == 7 ~ 2,
+        TRUE ~ NA_real_
+      ),
+      labels = c(
+        "Все семь ответов верны" = 0,
+        "Есть хотя бы одно заблуждение" = 1,
+        "Не знают" = 2
+      ),
+      label = "Знания о ВИЧ"
+    )
+  )
+```
+
+
+
+```{r}
+
+risk_data <- risks %>%
+  transmute(
+    year,
+    sex = factor(sex, levels = c("1", "2"), labels = c("Мужчины", "Женщины")),
+    age_group,
+    educ,
+
+    Курят = smoke == 1,
+    Курили_раньше = smoke == 2,
+    Не_курили_ежедневно_в_прошлом = if_else(year == 2019, smoke == 3, NA),
+    Никогда_не_курили = if_else(year == 2022, smoke == 4, NA),
+    Алкоголь_два_дня_в_неделю_и_чаще = alcohol == 1,
+    Избыточная_масса = overweight == 1,
+    Ожирение = obesity == 1,
+    Физическая_неактивность = inactive == 1,
+    Высокое_давление = pressure == 1,
+    ВИЧ_все_ответы_верны = hiv == 0,
+    ВИЧ_есть_заблуждение = hiv == 1,
+    ВИЧ_не_знают = hiv == 2
+  ) %>%
+  pivot_longer(
+    cols = Курят:ВИЧ_не_знают,
+    names_to = "indicator",
+    values_to = "value"
+  ) %>%
+  drop_na(sex, age_group, value)
+
+```
+
+Выведем доли по полу и возрасту, отдельно для каждого года
+
+```{r}
+
+risk_age <- risk_data %>%
+  group_by(year, indicator, sex, age_group) %>%
+  summarise(
+    n_answers = n(),
+    n_cases = sum(value),
+    percent = 100 * mean(value),
+    .groups = "drop"
+  )
+
+risk_age %>%
+  mutate(percent = round(percent, 1))
+```
+
+И теперь таблицу сопряженности по полу, возрасту и образованию
+
+```{r}
+risk_educ <- risk_data %>%
+  drop_na(educ) %>%
+  group_by(year, indicator, sex, age_group, educ) %>%
+  summarise(
+    n_answers = n(),
+    n_cases = sum(value),
+    percent = 100 * mean(value),
+    .groups = "drop"
+  )
+
+risk_educ %>%
+  mutate(percent = round(percent, 1))
+```
+
+Наконец, ищем группы с максимальной долей по каждому фактору риска.
+
+```{r}
+
+risk_max <- risk_educ %>%
+  filter(indicator %in% c(
+    "Курят",
+    "Алкоголь_два_дня_в_неделю_и_чаще",
+    "Избыточная_масса",
+    "Ожирение",
+    "Физическая_неактивность",
+    "Высокое_давление",
+    "ВИЧ_есть_заблуждение"
+  )) %>%
+  group_by(year, indicator) %>%
+  slice_max(percent, n = 1, with_ties = TRUE) %>%
+  ungroup() %>%
+  mutate(percent = round(percent, 1))
+
+risk_max
+
+```
+
+## Задание 4
+
+```{r}
+
+reg_data <- risks %>%
+  transmute(
+    year = factor(year, levels = c(2019, 2022)),
+    health_now,
+    diseases_n,
+
+    smoking = case_when(
+      smoke_now %in% c("1", "2") ~ 1,
+      smoke_now == "3" ~ 0,
+      year == "2022" & smoke_now == "4" ~ 0,
+      TRUE ~ NA_real_
+    ),
+
+    alcohol = as.numeric(alcohol),
+    inactive = as.numeric(inactive),
+    pressure = as.numeric(pressure),
+
+    bmi_group = factor(
+      case_when(
+        obesity == 1 ~ "Ожирение",
+        overweight == 1 & obesity == 0 ~ "Избыточная масса без ожирения",
+        overweight == 0 ~ "Ниже порога избыточной массы",
+        TRUE ~ NA_character_
+      ),
+      levels = c("Ниже порога избыточной массы",
+                 "Избыточная масса без ожирения", "Ожирение")
+    ),
+
+    hiv = factor(as.numeric(hiv), levels = 0:2,
+                 labels = c("Все ответы верны", "Есть заблуждение", "Не знают"))
+  ) %>%
+  drop_na()
+
+
+f <- health_now ~ diseases_n + smoking + alcohol + as_factor(bmi_group) +
+  inactive + pressure + as_factor(hiv)
+
+m19 <- glm(f, data = filter(reg_data, year == "2019"), family = binomial())
+m22 <- glm(f, data = filter(reg_data, year == "2022"), family = binomial())
+
+summary(m19)
+round(exp(coef(m19)),3)
+1 - m19$deviance / m19$null.deviance
+summary(m22)
+round(exp(coef(m22)),3)
+1 - m22$deviance / m22$null.deviance
+
+```
+
+## Задание 5
+
+Рассчитаем ожидаемую продолжительность здоровой жизни в возрасте 15 лет отдельно для мужчин и женщин за 2019 и 2022 годы.
+
+```{r}
+
+health_shares <- bind_rows(
+  sav_2019 %>%
+    transmute(year = 2019, sex = as.character(H01_01),
+              age = as.numeric(H01_02),
+              good = as.numeric(health_now)),
+  sav_2022 %>%
+    transmute(year = 2022, sex = as.character(H01_01),
+              age = as.numeric(H01_02),
+              good = as.numeric(health_now))
+) %>%
+  filter(age >= 15, sex %in% c("1", "2"), good %in% c(0, 1)) %>%
+  mutate(
+    sex = if_else(sex == "1", "Мужчины", "Женщины"),
+    age5 = pmin(age %/% 5 * 5, 85)  # 15–19, 20–24, ..., 80–84, 85+
+  ) %>%
+  group_by(year, sex, age5) %>%
+  summarise(p_good = mean(good), .groups = "drop")
+
+life <- readr::read_csv("plot_data/t1life_tables.csv", show_col_types = FALSE) %>%
+  filter(Reg == 1128, Year %in% c(2019, 2022),
+         Sex %in% c("M", "F"), age >= 15) %>%
+  mutate(year = Year, sex = if_else(Sex == "M", "Мужчины", "Женщины"),
+         age5 = pmin(age %/% 5 * 5, 85)) %>%
+  group_by(year, sex) %>%
+  mutate(l15 = l[age == 15]) %>%
+  group_by(year, sex, age5, l15) %>%
+  summarise(Lx = sum(L), .groups = "drop")
+
+opzzh_data <- left_join(life, health_shares, by = c("year", "sex", "age5"))
+stopifnot(nrow(opzzh_data) == 4 * 15, !anyNA(opzzh_data$p_good))
+
+opzzh_data %>%
+  group_by(year, sex) %>%
+  summarise(opzzh = sum(Lx * p_good) / first(l15), .groups = "drop") %>%
+  pivot_wider(names_from = year, values_from = opzzh) %>%
+  mutate(change = `2022` - `2019`) %>%
+  knitr::kable(digits = 2,
+               col.names = c("Пол", "2019", "2022", "Изменение, лет"))
+
+```
+
+
+```{r}
+
+```
+

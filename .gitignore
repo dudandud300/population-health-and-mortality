@@ -1,0 +1,17 @@
+data/*.sav
+data/**/*.sav
+data/*.dta
+data/*.duckdb
+data/*.json
+data/*.zip
+data/*.7z
+data/*.csv
+*.duckdb.wal
+.ipynb_checkpoints/
+.Rhistory
+.RData
+.Renviron
+.env
+~$*
+catboost_info/
+*.duckdb
